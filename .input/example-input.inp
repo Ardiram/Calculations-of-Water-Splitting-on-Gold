@@ -1,0 +1,316 @@
+&FORCE_EVAL
+! Parameters needed to calculate energy and forces and describe the system
+
+  &PRINT
+  &END PRINT
+
+  METHOD QS
+  ! Alias for QUICKSTEP
+
+  &DFT
+    BASIS_SET_FILE_NAME ./BASIS_MOLOPT_PSI
+    BASIS_SET_FILE_NAME ./BASIS_MOLOPT
+    POTENTIAL_FILE_NAME ./GTH_POTENTIALS
+
+    SURFACE_DIPOLE_CORRECTION T
+    ! Activate correction of elec. potential by compensating for sur. dipole
+
+    SURF_DIP_DIR Z
+    ! Cartesian axis parallel to surface normal
+
+    SURF_DIP_POS -1.0
+    ! Appplies the correction at position that has minimum electron density on grid
+
+    &SCF
+      MAX_SCF 1600
+      ! Maximum number of SCF iteration to be performed for one optimization
+
+      SCF_GUESS ATOMIC
+      ! Generate an atomic density using atomic code
+
+! Specifies a list of atoms to freeze
+
+      ADDED_MOS -1
+      ! Number of additional MOS added for each spin
+
+      EPS_SCF 1.0E-7
+      ! Target accuracy for the SCF convergence
+
+      CHOLESKY INVERSE
+      ! Restore uses operator multiply by inverse of the triangular matrix
+
+      &SMEAR  ON
+      ! Define the smearing of the MO occupation numbers
+
+        METHOD FERMI_DIRAC
+        ! Fermi-Dirac distribution defined by keyword ELECTRONIC_TEMPERATURE
+
+        ELECTRONIC_TEMPERATURE [K] 300
+        ! Electronic temperature in the case of Fermi-Dirac smearing
+
+      &END SMEAR
+
+      &DIAGONALIZATION
+      ! Set up type and parameters for Kohn-Sham matrix diagonalization
+
+        ALGORITHM STANDARD
+        ! Standard diagonalization: LAPACK methods or Jacobi
+
+      &END DIAGONALIZATION
+
+      &MIXING
+      ! Define type and parameters for mixing procedures to be applied to the density matrix
+
+        METHOD BROYDEN_MIXING
+
+        ALPHA   0.1
+        ! Fraction of new density to be included
+
+        BETA    1.5
+        ! Denominator parameter in Kerker damping introduced to suppress charge sloshing
+
+        NBROYDEN  15
+        ! Number of previous steps stored for the actual mixing scheme
+
+      &END MIXING
+    &END SCF
+
+    &QS
+      METHOD GPW
+      ! Gaussian and plane waves method for electronic structure method
+
+      EPS_DEFAULT 1e-12
+      EXTRAPOLATION PS
+      ! Higher order extrapolation of the density matrix times the overlap matrix
+
+      EXTRAPOLATION_ORDER 3
+      ! Order for the PS or ASPC extrapolation, higher order might bring more accuracy, but comes at cost
+    &END QS
+
+    &MGRID
+    ! Multigrid information
+
+      CUTOFF 500
+      ! The cutoff of the finest grid level
+
+      REL_CUTOFF 60
+      ! Determines the grid at which a Gaussian is mapped
+
+      NGRIDS 5
+      ! The number of multigrids to use
+
+    &END MGRID
+
+    &POISSON
+      PERIODIC XYZ
+      ! Specify the directions in which PBC apply (applies to the electrostatics)
+
+    &END POISSON
+
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+
+      &VDW_POTENTIAL
+      ! All possible additional dispersion corrections to the normal XC functionals
+
+        POTENTIAL_TYPE PAIR_POTENTIAL
+        ! Pair potential van der Waals density functional
+
+        &PAIR_POTENTIAL
+        ! Information on the pair potential to calculate dispersion
+
+          TYPE DFTD3
+          ! Grimme D3 method (zero damping)
+
+          REFERENCE_FUNCTIONAL PBE
+          ! Use parameters for this specific density functional
+
+          PARAMETER_FILE_NAME dftd3.dat
+          ! Name of the parameter file, may include a path
+
+        &END PAIR_POTENTIAL
+      &END VDW_POTENTIAL
+    &END XC
+  &END DFT
+
+  &SUBSYS
+  ! Subsystem: coordinates, topology, molecules and cell
+
+    &TOPOLOGY
+    ! Section specifying information regarding how to handle the topology for classical runs
+
+      &CENTER_COORDINATES
+      ! Allows centering the coordinates of the system in the box
+
+        .TRUE.
+
+      &END CENTER_COORDINATES
+
+      COORD_FILE_FORMAT XYZ
+      ! Coordinates provided through an XYZ file format
+
+      COORD_FILE_NAME <name-of-xyz-file>
+
+      MULTIPLE_UNIT_CELL 1 1 1
+      ! Specifies numbers of repetition in space (X, Y, Z) of defined cell, assuming a unit cell
+
+    &END TOPOLOGY
+
+    &CELL
+    ! Input parameters needed to set up the simulation cell
+
+      ABC <cell-parameters>
+      ! Specify the lengths of the cell vectors A, B, and C
+
+      ALPHA_BETA_GAMMA 90.0000000 90.0000000 90.000000
+      ! Specify the angles between the vectors A, B and C when using the ABC keyword
+
+      MULTIPLE_UNIT_CELL 1 1 1
+      ! Specifies numbers of repetition in space (X, Y, Z) of defined cell, assuming a unit cell
+
+      PERIODIC XYZ
+      ! Specify the directions for which periodic boundary conditions (PBC) will be applied
+
+    &END CELL
+
+    ! Following here comes the description of the kind of the atoms (mostly for QM)
+    &KIND Au
+      ELEMENT Au
+      BASIS_SET DZVP-MOLOPT-SR-GTH-PBE-q19
+      POTENTIAL GTH-PBE-q19
+    &END KIND
+    &KIND O
+      ELEMENT O
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q6
+      POTENTIAL GTH-PBE-q6
+    &END KIND
+    &KIND H
+      ELEMENT H
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q1
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
+
+&GLOBAL
+! Section general information: which kind of simulation and parameters for the whole PROGRAM
+
+  PROJECT_NAME GeometryOptimization
+  ! Name of the project (used to build the name of files generated by the program)
+
+  RUN_TYPE GEO_OPT
+  ! ype of run that you want to perform: Geometry optimization
+
+  PRINT_LEVEL MEDIUM
+  ! How much output is written out
+
+&END GLOBAL
+
+&MOTION
+  &PRINT
+    &FORCES
+
+      LOG_PRINT_KEY T
+      ! Enables logger for print_key (message is printed on screen everytime data, controlled by this print_key, is written)
+
+      &EACH
+      ! This section specifies how often this property is printed
+
+        GEO_OPT 1
+        ! Iteration level for the Geometry optimization steps
+
+      &END EACH
+
+      ADD_LAST NUMERIC
+      ! Mark last iteration with its iteration number
+
+    &END FORCES
+
+    &STRESS
+    ! Controls the output of the stress tensor
+    &END STRESS
+
+    &TRAJECTORY
+
+      LOG_PRINT_KEY T
+      ! Enables logger for print_key (message is printed on screen everytime data, controlled by this print_key, is written)
+
+      FORMAT XYZ
+      ! Specifies the format of the output file for the trajectory (Alias name for XMOL)
+
+      UNIT angstrom
+      ! Only valid for the XMOL format
+
+      &EACH
+      ! This section specifies how often this property is printed
+
+        GEO_OPT 1
+        ! Iteration level for the Geometry optimization steps
+
+      &END EACH
+
+      ADD_LAST NUMERIC
+      ! Mark last iteration with its iteration number
+
+    &END TRAJECTORY
+  &END PRINT
+
+  &GEO_OPT
+  ! This section sets the environment of the geometry optimizer
+
+    TYPE MINIMIZATION
+    ! Performs a geometry minimization
+
+    MAX_DR    3.0E-03
+    ! Convergence criterion for maximum geometry change between current and last optimizer iteration
+
+    MAX_FORCE 4.5E-04
+    ! Convergence criterion for the maximum force component of the current configuration
+
+    RMS_DR    1.5E-03
+    ! Convergence criterion for the root mean square (RMS) geometry change
+
+    RMS_FORCE 3.0E-04
+    ! Convergence criterion for the root mean square (RMS) force of the current configuration
+
+    MAX_ITER 400
+    ! Specifies the maximum number of geometry optimization steps
+
+    &PRINT
+
+      &PROGRAM_RUN_INFO MEDIUM
+        ! Level starting at which this property is printed
+
+      &END PROGRAM_RUN_INFO
+    &END PRINT
+
+    OPTIMIZER BFGS
+    !  Most efficient minimizer for ‘small’ systems, relies on diagonalization of a full Hessian matrix
+
+    &BFGS
+    ! Provides parameters to tune the BFGS optimization
+    &END BFGS
+  &END GEO_OPT
+
+  &CONSTRAINT
+  ! Section specifying information regarding how to impose constraints on the system
+
+    &FIXED_ATOMS
+    ! Used to constraint fractional atomic position (X,Y,Z)
+
+      COMPONENTS_TO_FIX XYZ
+      ! Fractional components of the atoms specified in the section will be constrained/restrained
+
+      LIST <list-of-atoms-to-freeze>
+      ! Specifies a list of atoms to freeze
+
+     &END FIXED_ATOMS
+  &END CONSTRAINT
+&END MOTION
+
+&EXT_RESTART
+# RESTART_FILE_NAME GeometryOptimization-1.restart
+&END EXT_RESTART
+
+

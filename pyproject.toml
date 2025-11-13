@@ -1,0 +1,18 @@
+[project]
+name = "cp2k"
+version = "0.1.0"
+description = "A project for the new electrochemestry experiment. The python file handles the mail services, containers and the calculations."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "ase>=3.25.0",
+    "podman>=5.5.0",
+    "rich>=14.0.0",
+]
+
+
+[tool.ruff]
+lint.ignore = [
+    "S603",
+    "S607",
+]

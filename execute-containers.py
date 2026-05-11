@@ -125,19 +125,13 @@ def cp2k_cores_quarter() -> int:
 
 
 def run_cp2k_for_structure(folder: Path, image_name: str = "cp2k/cp2k:latest"):
-    """
-    Launches a CP2K podman container for the given structure folder.
-
-    Uses one quarter of available cores for MPI ranks, and 1 OMP thread per rank.
-
-    The official image is pulled from Docker Hub automatically by Podman if needed.
-    """
-    mpi_ranks = cp2k_cores_quarter()
+    mpi_ranks = available_cpu_cores()
     omp_threads = 1
     struct_name = Path(folder).name or "structure"
 
     inner_cmd = (
-        f"mpirun -bind-to none -np {mpi_ranks} -x OMP_NUM_THREADS={omp_threads} "
+        f"export OMP_NUM_THREADS={omp_threads} && "
+        f"mpirun -bind-to none -np {mpi_ranks} "
         "cp2k -i /mnt/*.inp -o /mnt/" + struct_name + ".out"
     )
 
@@ -148,13 +142,12 @@ def run_cp2k_for_structure(folder: Path, image_name: str = "cp2k/cp2k:latest"):
         "--shm-size=1g",
         "-v",
         f"{folder}:/mnt",
-        "-u",
-        f"{os.getuid()}:{os.getgid()}",
-        image_name,
-        "bash",
-        "-c",
-        inner_cmd,
     ]
+
+    if hasattr(os, "getuid") and hasattr(os, "getgid"):
+        cmd.extend(["-u", f"{os.getuid()}:{os.getgid()}"])
+
+    cmd.extend([image_name, "bash", "-c", inner_cmd])
 
     rprint(
         f"Running CP2K for {struct_name}: MPI ranks={mpi_ranks}, OMP threads={omp_threads}..."

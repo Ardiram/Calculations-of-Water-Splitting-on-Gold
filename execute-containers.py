@@ -48,23 +48,6 @@ for sig in (signal.SIGINT, signal.SIGTERM):
     signal.signal(sig, _signal_cleanup)
 
 
-def build_docker_image(tag: str, dockerfile: str, context: str):
-    rprint(f"Building podman image '{tag}'...")
-    podman = shutil.which("podman")
-    if podman is None:
-        raise RuntimeError("podman not found in PATH")
-
-    subprocess.run(
-        ["podman", "build", "-t", tag, "--file", dockerfile, context],
-        check=True,
-    )
-    rprint(f"Image '{tag}' built successfully.")
-
-
-def build_cp2k_image():
-    build_docker_image("cp2k-runner", "cp2k.dockerfile", ".")
-
-
 def find_xyz_files(root_dir: Path) -> list[Path]:
     xyz_files: list[Path] = []
     for dirpath, _, filenames in os.walk(root_dir):
@@ -95,21 +78,20 @@ def process_xyz_structures(base_dir: Path) -> dict[str, dict[str, object]]:
         atoms = load_atoms_from_file(path)
         pos = atoms.get_positions()
 
-        # 1) Compute the raw slab extents in x, y, z
         x_min, x_max = pos[:, 0].min(), pos[:, 0].max()
         y_min, y_max = pos[:, 1].min(), pos[:, 1].max()
         z_min, z_max = pos[:, 2].min(), pos[:, 2].max()
+
         slab_x = x_max - x_min
         slab_y = y_max - y_min
         slab_thickness = z_max - z_min
         current_cell_z = atoms.get_cell()[2][2]
-        # Determine if we need to add vacuum
+
         if current_cell_z < slab_thickness + target_vacuum:
             atoms.center(vacuum=target_vacuum, axis=2)
         else:
             atoms.center(axis=2)
 
-        # 3) For a and b, we take the slab extents directly:
         a = slab_x
         b = slab_y
         c = atoms.get_cell()[2][2]
@@ -142,22 +124,23 @@ def cp2k_cores_quarter() -> int:
     return max(total // 4, 1)
 
 
-def run_cp2k_for_structure(folder: Path, image_name: str):
+def run_cp2k_for_structure(folder: Path, image_name: str = "cp2k/cp2k:latest"):
     """
     Launches a CP2K podman container for the given structure folder.
 
-    Uses one quarter of available cores for MPI ranks, and 2 OMP threads per rank.
+    Uses one quarter of available cores for MPI ranks, and 1 OMP thread per rank.
 
-    Wraps the mpirun + cp2k invocation in bash -c so that wildcards expand inside the container.
+    The official image is pulled from Docker Hub automatically by Podman if needed.
     """
     mpi_ranks = cp2k_cores_quarter()
     omp_threads = 1
     struct_name = Path(folder).name or "structure"
-    # Build the command string for bash
+
     inner_cmd = (
         f"mpirun -bind-to none -np {mpi_ranks} -x OMP_NUM_THREADS={omp_threads} "
         "cp2k -i /mnt/*.inp -o /mnt/" + struct_name + ".out"
     )
+
     cmd = [
         "podman",
         "run",
@@ -172,14 +155,14 @@ def run_cp2k_for_structure(folder: Path, image_name: str):
         "-c",
         inner_cmd,
     ]
+
     rprint(
-        f"Running CP2K for {struct_name}: MPI ranks={mpi_ranks}, OMP threads={omp_threads}...",
+        f"Running CP2K for {struct_name}: MPI ranks={mpi_ranks}, OMP threads={omp_threads}..."
     )
     try:
         subprocess.run(cmd, check=True)
     except subprocess.CalledProcessError as e:
         rprint(f"[red]⚠️  CP2K failed for {struct_name} (exit code {e.returncode})[/]")
-        # you could also capture stdout/stderr via subprocess.run(..., capture_output=True)
     else:
         rprint(f"[green]✔ CP2K finished successfully for {struct_name}[/]")
 
@@ -196,12 +179,9 @@ def copy_contents(src_dir: Path, dest_dir: Path):
         else:
             try:
                 if src.resolve() == dst.resolve():
-                    rprint(
-                        f"Skipping copy — source and destination are the same: {src}"
-                    )
+                    rprint(f"Skipping copy — source and destination are the same: {src}")
                     return
             except FileNotFoundError:
-                # resolve() can raise if either doesn't exist; ignore in that case
                 pass
             shutil.copy2(src, dst)
         _copied_targets.append(dst)
@@ -231,6 +211,7 @@ def customize_input_files(
     """Update &CELL, &KIND, and &FIXED_ATOMS sections in each input file."""
     symbols = set(atoms.get_chemical_symbols())
     a, b, c = cell_lengths
+
     cell_block = [
         "    &CELL",
         f"      ABC {a} {b} {c}",
@@ -239,6 +220,7 @@ def customize_input_files(
         "      PERIODIC XYZ",
         "    &END CELL",
     ]
+
     pattern_cell = re.compile(r"    &CELL[\s\S]*?    &END CELL", re.MULTILINE)
     pattern_kind = re.compile(r"    &KIND\s+(\w+)[\s\S]*?    &END KIND", re.MULTILINE)
     pattern_fixed = re.compile(
@@ -246,6 +228,7 @@ def customize_input_files(
         re.MULTILINE,
     )
     pattern_topo = re.compile(r"    &TOPOLOGY[\s\S]*?    &END TOPOLOGY", re.MULTILINE)
+
     topo_block = [
         "    &TOPOLOGY",
         "      &CENTER_COORDINATES .TRUE.",
@@ -259,6 +242,7 @@ def customize_input_files(
     symbols_metal = {s for s in symbols if s not in ["H", "O", "C", "N"]}
     positions = atoms.get_positions()
     fixed_indices = []
+
     for sym in symbols_metal:
         idxs = [i for i, s in enumerate(atoms.get_chemical_symbols()) if s == sym]
         z_vals = [(i, positions[i][2]) for i in idxs]
@@ -269,8 +253,10 @@ def customize_input_files(
         for i, z in z_vals:
             if z < max_z - tol:
                 fixed_indices.append(i + 1)
+
     fixed_indices = sorted(set(fixed_indices))
     rprint(fixed_indices)
+
     fixed_block = [
         "    &FIXED_ATOMS",
         "      COMPONENTS_TO_FIX XYZ",
@@ -284,6 +270,7 @@ def customize_input_files(
         path = Path(folder) / fname.name
         if not Path(path).is_file():
             continue
+
         text = path.read_text(encoding="utf-8")
         updated = pattern_cell.sub("\n".join(cell_block), text)
 
@@ -291,6 +278,7 @@ def customize_input_files(
             return match.group(0) if match.group(1) in symbols else ""
 
         updated = pattern_kind.sub(kind_filter, updated)
+
         if pattern_fixed.search(updated):
             updated = pattern_fixed.sub("\n".join(fixed_block), updated)
         else:
@@ -298,6 +286,7 @@ def customize_input_files(
                 "&END GLOBAL",
                 "\n" + "\n".join(fixed_block) + "\n&END GLOBAL",
             )
+
         updated = pattern_topo.sub("\n".join(topo_block), updated)
         path.write_text(updated, encoding="utf-8")
         rprint(f"Customized CELL, KIND, and FIXED_ATOMS in {path}")
@@ -308,10 +297,7 @@ def main():
     basis_dir = Path(base_dir) / ".basis"
     pot_dir = Path(base_dir) / ".potentials"
     input_dir = Path(base_dir) / ".input"
-    input_filenames: list[Path] = (
-        list(input_dir.iterdir()) if input_dir.is_dir() else []
-    )
-    build_cp2k_image()
+    input_filenames: list[Path] = list(input_dir.iterdir()) if input_dir.is_dir() else []
 
     rprint("Processing .xyz structure files...")
     structures = process_xyz_structures(base_dir)
@@ -325,8 +311,7 @@ def main():
         atoms = data["atoms"]
         a, b, c = data["cell_extents"]
         customize_input_files(folder, atoms, (a, b, c), input_filenames, xyz_name)
-        # run CP2K calculation
-        run_cp2k_for_structure(folder, "cp2k-runner")
+        run_cp2k_for_structure(folder, "cp2k/cp2k:latest")
 
 
 if __name__ == "__main__":

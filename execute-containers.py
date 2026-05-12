@@ -118,21 +118,14 @@ def available_cpu_cores() -> int:
         return os.cpu_count() or 1
 
 
-def cp2k_cores_quarter() -> int:
-    """Returns one quarter of the available CPU cores (rounded down, min=1)."""
-    total = available_cpu_cores()
-    return max(total // 4, 1)
-
-
 def run_cp2k_for_structure(folder: Path, image_name: str = "cp2k/cp2k:latest"):
     mpi_ranks = available_cpu_cores()
     omp_threads = 1
     struct_name = Path(folder).name or "structure"
 
     inner_cmd = (
-        f"export OMP_NUM_THREADS={omp_threads} && "
-        f"mpirun -bind-to none -np {mpi_ranks} "
-        "cp2k -i /mnt/*.inp -o /mnt/" + struct_name + ".out"
+        f"mpiexec -n {mpi_ranks} -genv OMP_NUM_THREADS={omp_threads} "
+        f"cp2k -i /mnt/*.inp -o /mnt/{struct_name}.out"
     )
 
     cmd = [
@@ -172,7 +165,9 @@ def copy_contents(src_dir: Path, dest_dir: Path):
         else:
             try:
                 if src.resolve() == dst.resolve():
-                    rprint(f"Skipping copy — source and destination are the same: {src}")
+                    rprint(
+                        f"Skipping copy — source and destination are the same: {src}"
+                    )
                     return
             except FileNotFoundError:
                 pass
@@ -290,7 +285,9 @@ def main():
     basis_dir = Path(base_dir) / ".basis"
     pot_dir = Path(base_dir) / ".potentials"
     input_dir = Path(base_dir) / ".input"
-    input_filenames: list[Path] = list(input_dir.iterdir()) if input_dir.is_dir() else []
+    input_filenames: list[Path] = (
+        list(input_dir.iterdir()) if input_dir.is_dir() else []
+    )
 
     rprint("Processing .xyz structure files...")
     structures = process_xyz_structures(base_dir)
